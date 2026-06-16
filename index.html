@@ -146,11 +146,73 @@
     font-size: 18px;
   }
 
-  .chatbot-frame {
-    width: 100%;
+  .chatbot-body {
     height: calc(100% - 50px);
-    border: 0;
+    display: flex;
+    flex-direction: column;
+    background: #f7f8fb;
   }
+
+  .chatbot-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .chat-msg {
+    max-width: 92%;
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .chat-msg.bot {
+    background: #fff;
+    border: 1px solid #eee;
+    color: #333;
+    align-self: flex-start;
+  }
+
+  .chat-msg.user {
+    background: #c8102e;
+    color: #fff;
+    align-self: flex-end;
+  }
+
+  .chatbot-form {
+    display: flex;
+    gap: 8px;
+    padding: 12px;
+    border-top: 1px solid #eee;
+    background: #fff;
+  }
+
+  .chatbot-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 10px 12px;
+    outline: none;
+  }
+
+  .chatbot-send {
+    border: none;
+    border-radius: 8px;
+    background: #c8102e;
+    color: #fff;
+    padding: 0 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .chat-result-title { font-weight: 700; color: #c8102e; margin-bottom: 4px; }
+  .chat-result-line { margin-top: 3px; }
+
 </style>
 </head>
 <body>
@@ -173,10 +235,18 @@
 
 <div class="chatbot-panel" id="chatbotPanel">
   <div class="chatbot-head">
-    <span>Sales Bot</span>
+    <span>Store Information</span>
     <button class="chatbot-close" type="button" onclick="toggleChatbot()">x</button>
   </div>
-  <iframe class="chatbot-frame" src="https://sales-bot-internal.onrender.com/" title="Sales Bot"></iframe>
+  <div class="chatbot-body">
+    <div class="chatbot-messages" id="chatbotMessages">
+      <div class="chat-msg bot">Ask for store information like "Gulshan router", "Banani POS", "Dhanmondi IP", or "kiosk".</div>
+    </div>
+    <form class="chatbot-form" onsubmit="askStoreBot(event)">
+      <input class="chatbot-input" id="chatbotInput" type="text" placeholder="Search store, device, IP..." autocomplete="off">
+      <button class="chatbot-send" type="submit">Ask</button>
+    </form>
+  </div>
 </div>
 
 <button class="chatbot-toggle" type="button" onclick="toggleChatbot()">Chatbot</button>
@@ -288,6 +358,77 @@ function toggleBranch(headerEl) {
 
 function toggleChatbot() {
   document.getElementById('chatbotPanel').classList.toggle('open');
+  document.getElementById('chatbotInput').focus();
+}
+
+function escapeHtml(text) {
+  return String(text || '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]));
+}
+
+function addChatMessage(type, html) {
+  const box = document.getElementById('chatbotMessages');
+  const msg = document.createElement('div');
+  msg.className = 'chat-msg ' + type;
+  msg.innerHTML = html;
+  box.appendChild(msg);
+  box.scrollTop = box.scrollHeight;
+}
+
+function askStoreBot(event) {
+  event.preventDefault();
+  const input = document.getElementById('chatbotInput');
+  const query = input.value.trim();
+  if (!query) return;
+
+  addChatMessage('user', escapeHtml(query));
+  input.value = '';
+
+  const q = query.toLowerCase();
+  const matches = [];
+
+  DATA.forEach(branch => {
+    const branchText = `${branch.name} ${branch.ip || ''}`.toLowerCase();
+    const branchMatched = branchText.includes(q);
+    const deviceMatches = branch.devices.filter(d => {
+      const deviceText = `${d.name} ${d.location || ''} ${d.ip || ''} ${d.mnf || ''} ${d.ups || ''}`.toLowerCase();
+      return deviceText.includes(q) || q.split(/\s+/).every(word => `${branchText} ${deviceText}`.includes(word));
+    });
+
+    if (branchMatched || deviceMatches.length) {
+      matches.push({
+        branch,
+        devices: branchMatched && deviceMatches.length === 0 ? branch.devices.slice(0, 6) : deviceMatches.slice(0, 6),
+        total: branchMatched && deviceMatches.length === 0 ? branch.devices.length : deviceMatches.length
+      });
+    }
+  });
+
+  if (!matches.length) {
+    addChatMessage('bot', 'No store information found. Try a branch name, device type, IP address, manufacturer, or UPS keyword.');
+    return;
+  }
+
+  const html = matches.slice(0, 4).map(({ branch, devices, total }) => {
+    const deviceRows = devices.map(d => `
+      <div class="chat-result-line">- ${escapeHtml(d.name)}${d.location ? ' | ' + escapeHtml(d.location) : ''}${d.ip ? ' | IP: ' + escapeHtml(d.ip) : ''}${d.mnf ? ' | ' + escapeHtml(d.mnf) : ''}${d.ups ? ' | UPS: ' + escapeHtml(d.ups) : ''}</div>
+    `).join('');
+
+    return `
+      <div>
+        <div class="chat-result-title">${escapeHtml(branch.name)}${branch.ip ? ' - ' + escapeHtml(branch.ip) : ''}</div>
+        <div>${branch.devices.length} devices in this store${total > devices.length ? ', showing first ' + devices.length + ' matches' : ''}.</div>
+        ${deviceRows}
+      </div>
+    `;
+  }).join('<br>');
+
+  addChatMessage('bot', html);
 }
 
 populateBranchFilter();
